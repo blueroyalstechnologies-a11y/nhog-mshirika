@@ -1,0 +1,74 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isAdmin() {
+      return signedIn() &&
+        request.auth.token.role in ['super_admin', 'church_admin'];
+    }
+    function isPrayerTeam() {
+      return signedIn() &&
+        request.auth.token.role in ['super_admin', 'church_admin', 'prayer_team', 'pastor'];
+    }
+    function isPastoral() {
+      return signedIn() &&
+        request.auth.token.role in ['super_admin', 'church_admin', 'pastor'];
+    }
+
+    match /users/{uid} {
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.role == 'member'
+        && request.resource.data.status == 'pending';
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.status == resource.data.status;
+      allow delete: if isAdmin();
+    }
+
+    match /posts/{postId} {
+      allow read: if resource.data.published == true || isAdmin();
+      allow write: if isAdmin();
+    }
+
+    match /events/{eventId} {
+      allow read: if resource.data.published == true || isAdmin();
+      allow write: if isAdmin();
+    }
+
+    match /sermons/{sermonId} {
+      allow read: if resource.data.published == true || isAdmin();
+      allow write: if isAdmin();
+    }
+
+    match /prayerRequests/{requestId} {
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid;
+      allow read: if signedIn()
+        && (resource.data.ownerUid == request.auth.uid || isPrayerTeam());
+      allow update: if isPrayerTeam();
+      allow delete: if isAdmin();
+    }
+
+    match /counsellingRequests/{requestId} {
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid;
+      allow read: if signedIn()
+        && (resource.data.ownerUid == request.auth.uid || isPastoral());
+      allow update, delete: if isPastoral();
+    }
+
+    // Giving records are written only by trusted backend payment verification.
+    match /donations/{donationId} {
+      allow read: if signedIn()
+        && (resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
